@@ -65,13 +65,27 @@ jobs:
           python -m unittest discover -s tests/contract -p test_ping_helper_contract.py
       - name: Probe loopback without sudo or file capabilities
         run: |
-          ./bin/ping_helper 127.0.0.1 1000
-          PYTHONPATH=paraping python - <<'PYTEST'
+          # Only the disposable Linux network namespace is configured as root.
+          # Run all probes as the original runner with no capabilities.
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            probe=(sudo unshare --net bash -ec '
+              ip link set lo up
+              sysctl -qw "net.ipv4.ping_group_range=$2 $2"
+              exec setpriv --reuid="$1" --regid="$2" --clear-groups --bounding-set=-all "$3" -
+            ' probe "$(id -u)" "$(id -g)" /usr/bin/python3)
+          else
+            probe=(python -)
+          fi
+          "${probe[@]}" <<'PYTEST'
+          import os
+          import subprocess
           import socket
           import sys
           from concurrent.futures import ThreadPoolExecutor
-          from ping_wrapper import ping_with_helper
+          from paraping.ping_wrapper import ping_with_helper
 
+          assert os.geteuid() != 0
+          subprocess.run(["./bin/ping_helper", "127.0.0.1", "1000"], check=True)
           with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP):
               pass
           targets = ["127.0.0.1"]
