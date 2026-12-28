@@ -42,6 +42,49 @@ permissions:
   contents: read
 
 jobs:
+  native-ping:
+    name: Unprivileged ICMP (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Build and check native socket handling
+        run: |
+          test "$(id -u)" != 0
+          make build
+          cc -Wall -Wextra -Werror tests/native/test_ping.c -o bin/test_ping
+          ./bin/test_ping
+          python -m unittest discover -s tests/contract -p test_ping_helper_contract.py
+      - name: Probe loopback without sudo or file capabilities
+        run: |
+          ./bin/ping_helper 127.0.0.1 1000
+          PYTHONPATH=paraping python - <<'PYTEST'
+          import socket
+          import sys
+          from concurrent.futures import ThreadPoolExecutor
+          from ping_wrapper import ping_with_helper
+
+          with socket.socket(socket.AF_INET, socket.SOCK_DGRAM, socket.IPPROTO_ICMP):
+              pass
+          targets = ["127.0.0.1"]
+          if sys.platform == "linux":
+              targets.append("127.0.0.2")
+          with ThreadPoolExecutor(max_workers=8) as pool:
+              probes = [pool.submit(ping_with_helper, addr, 2000, icmp_seq=seq)
+                        for seq in (0, 1, 42, 65535) for addr in targets for _ in range(2)]
+              for probe in probes:
+                  rtt, ttl = probe.result()
+                  assert rtt is not None and rtt >= 0 and 0 < ttl <= 255, (rtt, ttl)
+          PYTEST
+
   lint:
     if: github.actor != 'dependabot[bot]'
     name: Lint Code

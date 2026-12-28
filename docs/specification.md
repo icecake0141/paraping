@@ -32,8 +32,8 @@ It continuously pings multiple hosts in parallel and visualizes network state in
 ## Runtime Requirements
 
 - Python 3.10+
-- Linux: `ping_helper` binary with `cap_net_raw` (recommended)
-- macOS/BSD: run with `sudo` when raw ICMP is required
+- Linux and macOS: try unprivileged ICMP datagrams first
+- Raw sockets require existing privileges on other platforms or as a fallback
 - Optional network access for ASN lookup
 
 ## Privileged ICMP Model (Linux)
@@ -89,8 +89,8 @@ ParaPing は、複数ホストの運用トリアージ向けに設計された�
 ## 実行要件
 
 - Python 3.10+
-- Linux: `cap_net_raw` を付与した `ping_helper`（推奨）
-- macOS/BSD: raw ICMP が必要な場合は `sudo` で実行
+- Linux・macOS では非特権 ICMP データグラムを優先
+- その他の環境やフォールバックで使う raw socket には権限が必要
 - ASN 取得にはネットワーク接続が必要（任意）
 
 ## 特権 ICMP モデル（Linux）

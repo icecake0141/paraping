@@ -63,8 +63,7 @@ def resolve_ping_helper_path(args: Any, os_module: Any) -> Optional[str]:
     if not os_module.path.exists(ping_helper_path):
         print(
             "Error: ping_helper binary not found at "
-            f"'{ping_helper_path}'. Run 'make build' first. "
-            "On macOS, run ParaPing with sudo because setcap is unavailable.",
+            f"'{ping_helper_path}'. Run 'make build' first.",
             file=sys.stderr,
         )
         return None

@@ -25,7 +25,7 @@ ParaPing is an interactive terminal monitor that runs ICMP ping in parallel for 
 
 - Live display (timeline / sparkline)
 - Interactive controls such as sorting, filtering, and pause
-- On Linux, minimal-privilege operation via `ping_helper` + `cap_net_raw`
+- Linux and macOS try unprivileged ICMP sockets first (see [permissions](docs/ping_helper.md))
 
 Detailed specifications, usage guides, and testing procedures are separated under `docs/`.
 
@@ -44,13 +44,10 @@ cd paraping
 # Create local .venv and set up required components
 make
 
-# Linux only: set capability on ICMP helper
-sudo make setcap
-
 # Show help
 make run ARGS='--help'
-# On macOS/BSD, run with sudo
-# sudo make run ARGS='--help'
+# Test your current permissions
+./bin/ping_helper 127.0.0.1 1000
 ```
 
 ### Documentation
@@ -76,7 +73,7 @@ ParaPing は、複数ホストに対する ICMP ping を並列実行し、ター
 
 - ライブ表示（タイムライン / スパークライン）
 - ソート・フィルタ・一時停止などの対話操作
-- Linux では `ping_helper` + `cap_net_raw` による最小権限運用
+- Linux・macOS では非特権 ICMP ソケットを優先（[権限の詳細](docs/ping_helper.md)）
 
 詳細な仕様、使い方、テスト手順は `docs/` に分離しています。
 
@@ -95,13 +92,10 @@ cd paraping
 # local .venv を作成し、必要コンポーネントをセットアップ
 make
 
-# Linux のみ: ICMP helper に capability を付与
-sudo make setcap
-
 # ヘルプ表示
 make run ARGS='--help'
-# macOS/BSD の場合は sudo 付きで実行
-# sudo make run ARGS='--help'
+# 現在の権限で疎通を確認
+./bin/ping_helper 127.0.0.1 1000
 ```
 
 ### ドキュメント

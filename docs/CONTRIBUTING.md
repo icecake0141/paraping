@@ -39,10 +39,10 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-3. Build the privileged ICMP helper (Linux only):
+3. Build and check the helper as a normal user:
 ```bash
 make build
-sudo make setcap
+./bin/ping_helper 127.0.0.1 1000
 ```
 
 ## Code Quality Standards
@@ -251,8 +251,7 @@ cli.py  (entry point)
 ```
 
 The `ping_helper` binary (compiled C, `src/native/`) is called as a subprocess
-by `ping_wrapper.py`. It holds the `cap_net_raw` capability so the Python
-process does not need root privileges.
+by `ping_wrapper.py`. Only the optional Linux raw fallback needs `cap_net_raw`.
 
 ### Data Flow: Single Ping
 
@@ -395,10 +394,10 @@ pip install -r requirements.txt
 pip install -r requirements-dev.txt
 ```
 
-3. 権限付与された ICMP ヘルパーをビルド（Linux のみ）：
+3. 一般ユーザーで ICMP ヘルパーをビルドし、動作を確認します。
 ```bash
 make build
-sudo make setcap
+./bin/ping_helper 127.0.0.1 1000
 ```
 
 ## コード品質基準
@@ -639,8 +638,7 @@ cli.py  (エントリーポイント)
 ```
 
 `ping_helper` バイナリ（コンパイル済み C、`src/native/`）は `ping_wrapper.py`
-によってサブプロセスとして呼び出されます。このバイナリは `cap_net_raw` 権限を持ち、
-Python プロセスが root 権限を必要とせずに ICMP echo リクエストを送信できます。
+によってサブプロセスとして呼び出されます。Linux で `cap_net_raw` が必要なのは raw socket 使用時のみです。
 
 ### データフロー：単一 ping
 

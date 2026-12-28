@@ -12,11 +12,8 @@
 # Review required for correctness, security, and licensing.
 
 """
-Python wrapper for the privileged ICMP ping_helper.
-
-This module provides a function to ping a host using the compiled ping_helper
-binary, which has the cap_net_raw capability set. This allows non-root users
-to send ICMP echo requests without granting privileges to the Python interpreter.
+Python wrapper for the native ICMP helper. Linux and macOS try unprivileged
+datagram sockets first. Keep any raw socket capability confined to the helper.
 
 The ping_helper binary follows a strict CLI contract:
   - Usage: ping_helper <host> <timeout_ms> [icmp_seq]
