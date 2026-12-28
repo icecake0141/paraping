@@ -18,11 +18,11 @@ Review required for correctness, security, and licensing.
 
 ## Overview
 
-`ping_helper` is a minimal, capability-based ICMP ping utility written in C. It sends a single ICMP echo request and waits for a reply, printing the round-trip time (RTT) and TTL on success or exiting with a specific error code on failure.
+`ping_helper` sends one IPv4 Echo Request and reports RTT and TTL.
 
 ## Design Philosophy
 
-The helper is intentionally minimal and designed to run with `cap_net_raw` capability (on Linux) rather than requiring root privileges for the entire application. Each invocation:
+Linux and macOS try `SOCK_DGRAM` with `IPPROTO_ICMP` first. On permission or protocol support errors they try a raw socket with existing privileges. Other platforms use raw sockets. Each invocation:
 - Sends exactly **one ICMP echo request**
 - Waits for a matching reply or times out
 - Exits immediately after receiving a valid reply or on timeout/error
@@ -111,17 +111,17 @@ The helper implements robust packet validation to avoid misattribution and handl
 
 A received packet is considered a valid reply only if **all** of these conditions are met:
 
-1. **Minimum packet size**: At least 20 bytes (minimal IP header)
-2. **IP header validation**:
+1. Require at least 8 ICMP bytes after any IPv4 header.
+2. Validate IPv4 headers when present (raw sockets and macOS):
    - IP header length between 20-60 bytes
    - IP version is 4
    - IP protocol is ICMP (1)
 3. **ICMP header validation**:
-   - Packet is long enough for IP header + 8-byte ICMP header
+   - Linux datagrams start at the ICMP header. TTL comes from `IP_RECVTTL` via `recvmsg()`.
    - ICMP type is ECHOREPLY (0)
    - ICMP code is 0
 4. **Identity matching**:
-   - ICMP ID matches `getpid() & 0xFFFF`
+   - Match the socket ID returned by `getsockname()` on Linux datagrams, otherwise `getpid() & 0xFFFF`.
    - ICMP sequence number matches the sent sequence
    - Source IP address matches the destination we sent to
 
@@ -140,7 +140,7 @@ Packets that don't match **any** of these criteria are silently discarded, and t
 ### Current Design Assumptions
 
 1. **One request per process**: Each helper instance sends exactly one ICMP echo request
-2. **Process ID as identifier**: Uses `getpid() & 0xFFFF` for ICMP ID
+2. **Identifier**: Linux ping sockets use a kernel-assigned ID. Other paths use the low 16 PID bits.
    - Collision possible if multiple helpers run with recycled PIDs
    - Mitigated by sequence number matching and source address validation
 3. **IPv4 only**: No IPv6 support
@@ -151,7 +151,7 @@ Packets that don't match **any** of these criteria are silently discarded, and t
 
 - **One helper per ping**: Do not attempt to reuse a single helper process for multiple pings
 - **Sequential invocations**: If running multiple helpers with the same host, ensure different sequence numbers or stagger timing to avoid ID collisions
-- **Capability-based security (Linux)**: Use `cap_net_raw` on the binary, **never** on interpreters
+- **Linux raw fallback only**: Use `cap_net_raw` on the helper, never on interpreters.
 - **Platform-specific**: Optimized for Linux; macOS/BSD may require different privilege handling
 
 ### Multi-Process and Batch Scenarios
@@ -202,12 +202,12 @@ done
 
 ### Privilege Separation
 
-The helper is designed for **capability-based privilege separation**:
+First try `make build` and `./bin/ping_helper 127.0.0.1 1000` without sudo. Only for an authorized Linux raw fallback:
 
 ```bash
 # Build and set capabilities (Linux)
 make build
-sudo make setcap
+make setcap
 
 # Verify capabilities
 getcap bin/ping_helper
@@ -257,27 +257,7 @@ While the helper is intentionally minimal, potential future enhancements include
 
 #### Exit Code 4: Socket Error / Insufficient Privileges
 
-**Symptoms:**
-```
-Error: cannot create raw socket: Operation not permitted
-Note: This program requires cap_net_raw capability or root privileges
-```
-
-**Solutions:**
-1. Verify capabilities are set (Linux):
-   ```bash
-   getcap ./bin/ping_helper
-   # Should show: ping_helper = cap_net_raw+ep
-   ```
-
-2. Re-set capabilities if missing:
-   ```bash
-   sudo make setcap
-   ```
-
-3. Verify the binary hasn't been moved or rebuilt (capabilities are per-inode)
-
-4. On non-Linux systems, run with `sudo` or set setuid bit (not recommended)
+Check the diagnostic first. On Linux compare `id -G` with `sysctl net.ipv4.ping_group_range`. An effective or supplementary group must fall inside the inclusive range. Otherwise ask the administrator about ping socket policy or use the optional raw fallback above. Rebuilding may remove file capabilities. On macOS check ICMP restrictions. The helper never invokes sudo or changes system policy.
 
 #### Exit Code 7: Timeout (Not an Error)
 
@@ -355,10 +335,10 @@ Error: cannot resolve host example.invalid: Name or service not known
 
 ### Socket Configuration
 
-- **Type**: `SOCK_RAW` with `IPPROTO_ICMP`
+- **Type**: ICMP datagram or raw socket
 - **Connected socket**: Calls `connect()` to filter packets to target host only
 - **Receive buffer**: Increased to 256KB to reduce drops under high ICMP volume
-- **ICMP filter** (Linux only): Filters to accept only ECHOREPLY packets
+- **ICMP filter**: raw sockets only where available
 
 ### Time Handling
 
@@ -368,7 +348,7 @@ Error: cannot resolve host example.invalid: Name or service not known
 
 ### Checksum Calculation
 
-Implements standard RFC 1071 Internet checksum:
+Linux ping sockets compute checksums in the kernel. Other paths use the RFC 1071 Internet checksum:
 - 16-bit one's complement sum
 - Handles odd-length data correctly
 
@@ -403,11 +383,11 @@ python3 -m pytest tests/unit/test_ping_wrapper.py tests/contract/test_ping_helpe
 
 ## 概要
 
-`ping_helper` は C で書かれた最小限の capability ベースの ICMP ping ユーティリティです。単一の ICMP エコーリクエストを送信し、応答を待ち、成功時にラウンドトリップ時間（RTT）と TTL を出力するか、失敗時に特定のエラーコードで終了します。
+`ping_helper` は IPv4 Echo Request を 1 回送信し、RTT と TTL を出力します。
 
 ## 設計哲学
 
-ヘルパーは意図的に最小限に設計されており、アプリケーション全体に root 権限を要求するのではなく、`cap_net_raw` capability（Linux 上）で実行するように設計されています。各呼び出しは：
+Linux と macOS では `SOCK_DGRAM` と `IPPROTO_ICMP` を優先します。権限不足や未対応の場合のみ、既存の権限で raw socket を試みます。他の OS では raw socket を使用します。
 - 正確に **1 つの ICMP エコーリクエスト** を送信
 - 一致する応答を待つか、タイムアウト
 - 有効な応答を受信した後、またはタイムアウト/エラー時にすぐに終了
@@ -496,17 +476,17 @@ rtt_ms=12.345 ttl=64
 
 受信したパケットは、**すべて** の条件が満たされた場合のみ有効な応答と見なされます：
 
-1. **最小パケットサイズ**: 少なくとも 20 バイト（最小 IP ヘッダー）
-2. **IP ヘッダー検証**:
+1. IP ヘッダーを除き ICMP が最低 8 バイトあること
+2. raw socket と macOS の場合は IPv4 ヘッダーも検証：
    - IP ヘッダー長が 20-60 バイトの間
    - IP バージョンが 4
    - IP プロトコルが ICMP (1)
 3. **ICMP ヘッダー検証**:
-   - パケットが IP ヘッダー + 8 バイト ICMP ヘッダーに十分な長さ
+   - Linux のデータグラムは ICMP から始まり、TTL は `IP_RECVTTL` と `recvmsg()` で取得
    - ICMP タイプが ECHOREPLY (0)
    - ICMP コードが 0
 4. **識別子の一致**:
-   - ICMP ID が `getpid() & 0xFFFF` と一致
+   - Linux のデータグラムでは `getsockname()` で得た ID、それ以外は PID の下位 16 ビットと一致
    - ICMP シーケンス番号が送信したシーケンスと一致
    - 送信元 IP アドレスが送信先と一致
 
@@ -525,7 +505,7 @@ rtt_ms=12.345 ttl=64
 ### 現在の設計上の前提
 
 1. **プロセスごとに 1 リクエスト**: 各ヘルパーインスタンスは正確に 1 つの ICMP エコーリクエストを送信
-2. **識別子としてのプロセス ID**: ICMP ID に `getpid() & 0xFFFF` を使用
+2. **識別子**: Linux のデータグラムではカーネルが割り当て、それ以外では PID の下位 16 ビットを使用
    - PID がリサイクルされた複数のヘルパーが実行されると衝突の可能性
    - シーケンス番号の一致と送信元アドレスの検証で緩和
 3. **IPv4 のみ**: IPv6 サポートなし
@@ -536,7 +516,7 @@ rtt_ms=12.345 ttl=64
 
 - **ping ごとに 1 ヘルパー**: 単一のヘルパープロセスを複数の ping に再利用しないでください
 - **順次呼び出し**: 同じホストで複数のヘルパーを実行する場合、異なるシーケンス番号を確保するか、タイミングをずらして ID 衝突を避ける
-- **capability ベースのセキュリティ（Linux）**: バイナリに `cap_net_raw` を使用し、インタプリタには **決して** 使用しない
+- Linux の raw socket 用の権限はヘルパーだけに付与し、Python には付与しない
 - **プラットフォーム固有**: Linux 向けに最適化、macOS/BSD では異なる権限処理が必要な場合がある
 
 ### マルチプロセスとバッチシナリオ
@@ -587,12 +567,12 @@ done
 
 ### 権限の分離
 
-ヘルパーは **capability ベースの権限分離** 向けに設計されています：
+まず一般ユーザーで `make build` と `./bin/ping_helper 127.0.0.1 1000` を実行します。以下は Linux で raw socket の使用が許可され、必要な場合のみ実行してください。
 
 ```bash
 # ビルドして capabilities を設定（Linux）
 make build
-sudo make setcap
+make setcap
 
 # capabilities を確認
 getcap bin/ping_helper
@@ -642,27 +622,7 @@ Python インタプリタや他の汎用ツールに `cap_net_raw` を付与 **�
 
 #### 終了コード 4: ソケットエラー / 権限不足
 
-**症状:**
-```
-Error: cannot create raw socket: Operation not permitted
-Note: This program requires cap_net_raw capability or root privileges
-```
-
-**解決策:**
-1. capabilities が設定されているか確認（Linux）:
-   ```bash
-   getcap ./bin/ping_helper
-   # 次のように表示されるはず: ping_helper = cap_net_raw+ep
-   ```
-
-2. 不足している場合は capabilities を再設定:
-   ```bash
-   sudo make setcap
-   ```
-
-3. バイナリが移動または再ビルドされていないか確認（capabilities はアイノードごと）
-
-4. 非 Linux システムでは、`sudo` で実行するか、setuid ビットを設定（推奨しません）
+Linux では `id -G` のいずれかのグループが `sysctl net.ipv4.ping_group_range` の範囲内か確認します。範囲外の場合は管理者に相談するか、許可された場合のみ上記の raw socket 用設定を使用します。再ビルドすると capability が失われることがあります。macOS では ICMP の利用制限を確認してください。ヘルパーは sudo を実行せず、システム設定も変更しません。
 
 #### 終了コード 7: タイムアウト（エラーではない）
 
@@ -740,10 +700,10 @@ Error: cannot resolve host example.invalid: Name or service not known
 
 ### ソケット設定
 
-- **タイプ**: `IPPROTO_ICMP` を使用した `SOCK_RAW`
+- **タイプ**: ICMP データグラムまたは raw socket
 - **接続済みソケット**: `connect()` を呼び出してターゲットホストのみにパケットをフィルタリング
 - **受信バッファ**: 高 ICMP ボリューム下でのドロップを削減するために 256KB に増加
-- **ICMP フィルタ**（Linux のみ）: ECHOREPLY パケットのみを受け入れるようにフィルタリング
+- **ICMP フィルタ**: 対応する raw socket でのみ使用
 
 ### 時間処理
 
@@ -753,7 +713,7 @@ Error: cannot resolve host example.invalid: Name or service not known
 
 ### チェックサム計算
 
-標準 RFC 1071 インターネットチェックサムを実装：
+Linux の ping ソケットではカーネルが計算します。その他では RFC 1071 のチェックサムを使用します。
 - 16 ビット 1 の補数和
 - 奇数長データを正しく処理
 

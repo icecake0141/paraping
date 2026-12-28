@@ -18,16 +18,15 @@ This directory contains native C sources and build scripts for the ParaPing ICMP
 
 ## Contents
 
-- `ping_helper.c` - Native C implementation of ICMP ping using raw sockets
+- `ping_helper.c` - IPv4 ICMP datagram and raw socket implementation
 - `Makefile` - Build configuration for compiling the native helper
 
 ## Build Instructions
 
 ### Prerequisites
 
-- GCC compiler
-- Linux operating system (for raw socket support)
-- libcap2-bin (for setcap utility)
+- GCC or Clang and POSIX socket headers
+- Linux or macOS for the datagram path. Other systems require raw socket access.
 
 ### Building
 
@@ -40,16 +39,16 @@ make build
 
 This will produce the `ping_helper` executable.
 
-### Setting Capabilities
+### Optional Linux raw fallback
 
-The ping helper requires `cap_net_raw` capability to create raw sockets. To set the capability:
+Check `sysctl net.ipv4.ping_group_range` and `id -G` first. If datagram sockets are restricted and raw access is authorized, the following targets the repository root binary (`bin/ping_helper`), not the local copy.
 
 ```bash
 cd src/native
 make setcap
 ```
 
-Note: This requires sudo privileges.
+This uses sudo and requires setcap (libcap2-bin on Debian/Ubuntu).
 
 ### Cleaning
 
@@ -75,9 +74,9 @@ Example:
 
 ## Security Notes
 
-- The helper requires `cap_net_raw` capability or root privileges to create raw sockets
+- Never grant raw socket capabilities to Python.
 - Input validation is performed on all command-line arguments
-- The helper uses strict ICMP reply matching to prevent spoofing
+- Reply matching reduces misattribution but does not authenticate the sender.
 
 ## Exit Codes
 

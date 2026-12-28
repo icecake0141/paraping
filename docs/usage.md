@@ -15,7 +15,9 @@ Review required for correctness, security, and licensing.
 ## English
 
 # Usage Guide
+## Basic Commands
 
+Run `make build` and test `./bin/ping_helper 127.0.0.1 1000` as a regular user. See [socket permissions](ping_helper.md) for exit code 4.
 ## Basic Commands
 
 ```bash
@@ -109,6 +111,8 @@ make run ARGS='-f hosts.txt'
 # 使い方ガイド
 
 ## 基本コマンド
+
+一般ユーザーで `make build` の後に `./bin/ping_helper 127.0.0.1 1000` を実行してください。終了コード 4 の場合は[権限設定](ping_helper.md)を確認してください。
 
 ```bash
 # ヘルプ表示
